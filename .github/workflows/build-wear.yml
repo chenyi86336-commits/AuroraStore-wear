@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: '版本号 (如 0.1.0，留空则自动生成)'
+        description: '版本号 (如 0.2.1，留空则自动生成)'
         required: false
         default: ''
       version_code:
@@ -37,15 +37,17 @@ jobs:
           rm -rf "$WORKSPACE_DIR"
           mkdir -p "$WORKSPACE_DIR"
 
+          # 列出根目录所有匹配的压缩包，优先选择版本号/编号最新的（避免旧 wear-store-source.zip 挡住新上传的 *_2.zip / *_4.zip）
+          ZIP_LIST=$(ls -1 wear-store*.zip 2>/dev/null || true)
           ZIP_FILE=""
-          if [ -f "wear-store-source.zip" ]; then
-            ZIP_FILE="wear-store-source.zip"
-          else
-            ZIP_FILE=$(ls -t wear-store*.zip 2>/dev/null | head -n 1 || true)
+          if [ -n "$ZIP_LIST" ]; then
+            echo "=== Candidate source archives in repo root ==="
+            echo "$ZIP_LIST"
+            ZIP_FILE=$(printf '%s\n' "$ZIP_LIST" | sort -V | tail -n 1)
           fi
 
           if [ -n "$ZIP_FILE" ]; then
-            echo "Found archive: $ZIP_FILE -> extracting to isolated workspace $WORKSPACE_DIR"
+            echo "Selected archive: $ZIP_FILE (sha256: $(sha256sum "$ZIP_FILE" | awk '{print $1}'))"
             unzip -oq "$ZIP_FILE" -d "$WORKSPACE_DIR"
           elif [ -f "wear-store/settings.gradle.kts" ]; then
             echo "Found unzipped wear-store/ directory -> copying to isolated workspace"
@@ -66,6 +68,9 @@ jobs:
             echo "::error::未找到 $BUILD_DIR/app/build.gradle.kts"
             exit 1
           fi
+
+          echo "=== Active dependency versions (gradle/libs.versions.toml) ==="
+          grep -E "^(agp|kotlin|composeBom|wearCompose|gplayapi|okhttp|serialization|protobufJavalite|coil) =" "$BUILD_DIR/gradle/libs.versions.toml" || true
 
           echo "build_dir=$BUILD_DIR" >> "$GITHUB_OUTPUT"
           echo "Isolated Wear project ready at: $BUILD_DIR"
@@ -118,7 +123,7 @@ jobs:
             if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
               V_NAME="${GITHUB_REF_NAME#v}"
             else
-              V_NAME="0.1.0-b${GITHUB_RUN_NUMBER}"
+              V_NAME="0.2.1-b${GITHUB_RUN_NUMBER}"
             fi
           fi
           echo "version_code=${V_CODE}" >> "$GITHUB_OUTPUT"
